@@ -1,38 +1,68 @@
+import json
 import joblib
 import pandas as pd
-from flask import Flask, request, jsonify
+from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
-model, ustunlar = joblib.load("model.joblib")
 
-SONLI = ["SeniorCitizen", "tenure", "MonthlyCharges", "TotalCharges"]
-MATNLI = ["gender", "Partner", "Dependents", "PhoneService", "MultipleLines",
-          "InternetService", "OnlineSecurity", "OnlineBackup", "DeviceProtection",
-          "TechSupport", "StreamingTV", "StreamingMovies", "Contract",
-          "PaperlessBilling", "PaymentMethod"]
+paket = joblib.load("model.joblib")
+model = paket["model"]
+USTUNLAR = paket["ustunlar"]
+RAQAMLI = paket["raqamli"]
+VARIANTLAR = paket["variantlar"]
+DIAPAZON = paket["diapazon"]
 
-@app.get("/")
-def home():
-    return jsonify(holat="ishlayapti")
+with open("misollar.json", encoding="utf-8") as f:
+    MISOLLAR = json.load(f)
 
-@app.post("/predict")
-def predict():
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify(xato="JSON obyekt yuboring"), 400
 
-    yoq = [u for u in SONLI + MATNLI if u not in data]
-    if yoq:
-        return jsonify(xato="Maydonlar yetishmayapti", maydonlar=yoq), 400
+@app.route("/")
+def index():
+    return render_template(
+        "index.html", ustunlar=USTUNLAR, raqamli=RAQAMLI,
+        variantlar=VARIANTLAR, diapazon=DIAPAZON,
+    )
 
-    qator = pd.DataFrame([{u: data[u] for u in SONLI + MATNLI}])
+
+@app.route("/misollar")
+def misollar():
+    return jsonify(MISOLLAR)
+
+
+@app.route("/tekshir", methods=["POST"])
+def tekshir():
+    malumot = request.get_json(force=True, silent=True) or {}
     try:
-        qator[SONLI] = qator[SONLI].astype(float)
-    except (ValueError, TypeError):
-        return jsonify(xato="Sonli maydonlarda son kerak"), 400
+        chegara = float(malumot.pop("chegara", 0.5))
+    except (TypeError, ValueError):
+        return jsonify(xato="Chegara raqam bo'lishi kerak."), 400
 
-    X = pd.get_dummies(qator).reindex(columns=ustunlar, fill_value=0)
-    ehtimol = float(model.predict_proba(X)[0][1])
-    return jsonify(churn="keladi" if ehtimol >= 0.5 else "kelmaydi",
-                   ehtimollik=round(ehtimol, 3))
+    mijoz = {}
+    for u in USTUNLAR:
+        qiymat = malumot.get(u)
+        if u in RAQAMLI:
+            try:
+                mijoz[u] = float(qiymat)
+            except (TypeError, ValueError):
+                return jsonify(xato=f"'{u}' maydoniga faqat raqam kiriting."), 400
+        else:
+            if qiymat not in VARIANTLAR[u]:
+                return jsonify(xato=f"'{u}' maydoni noto'g'ri tanlangan."), 400
+            mijoz[u] = qiymat
 
+    qator = pd.DataFrame([mijoz])[USTUNLAR]
+    ehtimol = float(model.predict_proba(qator)[0, 1])
+    return jsonify(
+        ehtimol=ehtimol,
+        chegara=chegara,
+        natija="ketadi" if ehtimol >= chegara else "qoladi",
+    )
+
+
+@app.route("/salomatlik")
+def salomatlik():
+    return "ok"
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
