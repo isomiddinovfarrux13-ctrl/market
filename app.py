@@ -33,5 +33,6 @@ def predict():
 
     X = pd.get_dummies(qator).reindex(columns=ustunlar, fill_value=0)
     ehtimol = float(model.predict_proba(X)[0][1])
-    return jsonify(churn="Yes" if ehtimol >= 0.5 else "No",
+    return jsonify(churn="keladi" if ehtimol >= 0.5 else "kelmaydi",
                    ehtimollik=round(ehtimol, 3))
+
